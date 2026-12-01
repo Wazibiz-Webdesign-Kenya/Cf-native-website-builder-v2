@@ -204,6 +204,7 @@ export default defineWorkersConfig({
 
 
       "tests/v2-person-release.test.ts",
+      "tests/v2-content-type.test.ts",
     ],
   },
 });

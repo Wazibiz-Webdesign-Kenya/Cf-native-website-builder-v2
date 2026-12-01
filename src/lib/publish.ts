@@ -1,3 +1,4 @@
+import { contentTypeForPath } from "./content-type";
 import type { Env } from "../env.d";
 
 function cfAuthHeaders(env: Env): Record<string, string> {
@@ -102,6 +103,8 @@ export async function uploadAssets(
 ): Promise<string> {
   const manifest: Record<string, AssetManifestEntry> = {};
   const fileContents = new Map<string, Uint8Array>();
+  // Cloudflare serves each asset with the type of its uploaded part.
+  const fileTypes = new Map<string, string>();
 
   const hashPromises = Array.from(files.entries()).map(async ([path, content]) => {
     const data = typeof content === "string"
@@ -115,6 +118,7 @@ export async function uploadAssets(
 
     manifest[`/${path}`] = { hash: hashHex, size: data.byteLength };
     fileContents.set(hashHex, data);
+    fileTypes.set(hashHex, contentTypeForPath(path) ?? "application/octet-stream");
   });
 
   await Promise.all(hashPromises);
@@ -162,7 +166,7 @@ export async function uploadAssets(
       if (!data) {
         throw new Error(`Missing file data for asset hash ${hash}`);
       }
-      formData.append(hash, toBase64(data));
+      formData.append(hash, new Blob([toBase64(data)], { type: fileTypes.get(hash) }), hash);
     }
 
     const uploadResponse = await fetch(

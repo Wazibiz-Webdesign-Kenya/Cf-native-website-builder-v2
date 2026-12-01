@@ -18,6 +18,7 @@
 // artifacts; the visitor URL always stays on the stable Site Address.
 
 import { publishedOriginSuffix, sitesBaseDomain } from "../domain/site-address";
+import { contentTypeForPath } from "../lib/content-type";
 
 export interface SiteGatewayEnv {
   DB: D1Database;
@@ -55,6 +56,14 @@ export const SITE_SECURITY_HEADERS: Readonly<Record<string, string>> = {
   "content-security-policy": "frame-ancestors 'self'",
   "permissions-policy": "camera=(), geolocation=(), microphone=()",
 };
+
+/** With `nosniff` a browser will not guess, so a file the origin sent without
+ *  a type is typed from its path. A type the origin did send is kept. */
+export function withSiteContentType(headers: Headers, path: string): void {
+  if (headers.has("content-type")) return;
+  const type = contentTypeForPath(path);
+  if (type) headers.set("content-type", type);
+}
 
 function siteResponseHeaders(upstream: Headers, hideFromSearch: boolean): Headers {
   const headers = new Headers(upstream);
@@ -277,8 +286,7 @@ export async function handleSiteGatewayRequest(
     return new Response(body, { status: 404, headers: siteResponseHeaders(response.headers, resolved.hideFromSearch) });
   }
 
-  return new Response(response.body, {
-    status: response.status,
-    headers: siteResponseHeaders(response.headers, resolved.hideFromSearch),
-  });
+  const headers = siteResponseHeaders(response.headers, resolved.hideFromSearch);
+  if (response.ok) withSiteContentType(headers, new URL(request.url).pathname);
+  return new Response(response.body, { status: response.status, headers });
 }
