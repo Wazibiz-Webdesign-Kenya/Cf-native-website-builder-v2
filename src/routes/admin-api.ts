@@ -31,9 +31,10 @@ import { startInitialBuildWorkflowIdempotent } from "../domain/workflow-start";
 // Cf-Access-Jwt-Assertion whose RS256 signature verifies against the team's
 // published certs and whose exp, iss and aud claims verify. The admin
 // hostname itself must sit behind Cloudflare Access at the edge — the guard
-// is defense in depth, not the primary authz. Approval/Publication stay on
-// their canonical capability-token routes; the dashboard only DISPLAYS state
-// in this ticket.
+// is defense in depth, not the primary authz. The dashboard's
+// Approve and Publish buttons are in admin-reviewed-edit.tsx (decision 143);
+// the capability-token routes remain. index.ts also refuses any state-changing
+// /api/admin/* request from another origin.
 
 function draftErrorResponse(error: IntakeDraftError): Response {
   const status =

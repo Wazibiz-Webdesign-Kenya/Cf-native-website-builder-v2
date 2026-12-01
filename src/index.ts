@@ -15,6 +15,7 @@ import { submitClientIntake, preflightClientIntake } from "./routes/public-clien
 import { registerAdminApiRoutes } from "./routes/admin-api";
 import { registerAdminPageRoutes } from "./routes/admin-pages";
 import { registerAdminReviewedEditRoutes } from "./routes/admin-reviewed-edit";
+import { requireSameOrigin } from "./domain/admin-access";
 import { getSiteGeneration } from "./routes/v2.site-generation-get";
 import { createBuildForSiteGeneration } from "./routes/v2.build-create";
 import { startBuildPipeline } from "./routes/v2.pipeline-start";
@@ -84,6 +85,15 @@ app.post("/api/public/client-intakes", submitClientIntake);
 app.on("OPTIONS", "/api/public/client-intakes", preflightClientIntake);
 
 // Operator admin APIs + dashboard pages (Cloudflare Access-gated).
+// Access authenticates by cookie and published Sites share the admin's parent
+// domain, so a change must also come from the dashboard's own origin.
+app.use("/api/admin/*", async (c, next) => {
+  if (c.req.method !== "GET" && c.req.method !== "HEAD") {
+    const refused = requireSameOrigin(c.req.raw);
+    if (refused) return refused;
+  }
+  await next();
+});
 registerAdminApiRoutes(app);
 registerAdminPageRoutes(app);
 registerAdminReviewedEditRoutes(app);

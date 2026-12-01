@@ -39,6 +39,8 @@ export interface ResolvedOrigin {
   origin: string;
   siteId: string;
   workerName: string;
+  /** Pitch mode: ask search engines not to list this address. */
+  hideFromSearch: boolean;
 }
 
 // Browser security headers for Site content. A header the origin already set
@@ -54,9 +56,10 @@ export const SITE_SECURITY_HEADERS: Readonly<Record<string, string>> = {
   "permissions-policy": "camera=(), geolocation=(), microphone=()",
 };
 
-function siteResponseHeaders(upstream: Headers): Headers {
+function siteResponseHeaders(upstream: Headers, hideFromSearch: boolean): Headers {
   const headers = new Headers(upstream);
   headers.delete("set-cookie");
+  if (hideFromSearch) headers.set("x-robots-tag", "noindex, nofollow");
   for (const [name, value] of Object.entries(SITE_SECURITY_HEADERS)) {
     if (!headers.has(name)) headers.set(name, value);
   }
@@ -175,7 +178,18 @@ export async function resolveSiteOrigin(
     };
   }
 
-  return { kind: "ok", origin, siteId: address.site_id, workerName: publication.worker_name };
+  // No row means the Site behaves as it always has.
+  const listing = await env.DB.prepare("SELECT search_listing FROM site_listing WHERE site_id = ?")
+    .bind(address.site_id)
+    .first<{ search_listing: string }>();
+
+  return {
+    kind: "ok",
+    origin,
+    siteId: address.site_id,
+    workerName: publication.worker_name,
+    hideFromSearch: listing?.search_listing === "HIDDEN",
+  };
 }
 
 export async function handleSiteGatewayRequest(
@@ -260,8 +274,11 @@ export async function handleSiteGatewayRequest(
       console.error(`[site-gateway] origin is not serving (orphaned publication) for ${siteHost}`);
       return new Response("Service unavailable", { status: 502, headers: { "content-type": "text/plain; charset=utf-8" } });
     }
-    return new Response(body, { status: 404, headers: siteResponseHeaders(response.headers) });
+    return new Response(body, { status: 404, headers: siteResponseHeaders(response.headers, resolved.hideFromSearch) });
   }
 
-  return new Response(response.body, { status: response.status, headers: siteResponseHeaders(response.headers) });
+  return new Response(response.body, {
+    status: response.status,
+    headers: siteResponseHeaders(response.headers, resolved.hideFromSearch),
+  });
 }

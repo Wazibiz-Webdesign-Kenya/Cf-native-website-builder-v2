@@ -47,3 +47,25 @@ not produced by this platform.
 
 ## Verdict
 SECURITY OK WITH FOLLOW-UP. No unresolved High or Medium finding introduced by this change.
+
+## Addendum: Approve, Publish, Take offline (stages 3 and 4)
+
+Same reviewer and method as above: self-review, not independent.
+
+- The follow-up above is done: every state-changing `/api/admin/*` request must carry the
+  dashboard's own `Origin` (tested through the deployed app entry point, including a
+  `*.wazibiz.co.ke` origin).
+- The three release routes need a verified Access assertion, same origin and the typed
+  Site name; approve and publish also need the on-screen manifest hash (all tested).
+- A blocked or unchecked edit cannot be approved, whatever reason is given. A person's
+  release record is pinned to one manifest hash, immutable, and re-compared at approval.
+- Release authority change (decision 143): anyone the Access policy admits can release.
+  **The operator should confirm that policy lists only people trusted to publish.** The
+  policy itself was not inspected in this review.
+- Pitch mode is a request to search engines, not access control: the address is public.
+- Take offline removes only the published-state pointer. The internal published Worker
+  origin may stay reachable until retention removes it.
+- Known: the generated contact form posts to the builder's `workers.dev` host, which is
+  visible in page source. Not a security defect; relevant to white-labelling.
+
+Verdict: SECURITY OK WITH WATCH ITEMS (Access policy membership).

@@ -200,6 +200,10 @@ export default defineWorkersConfig({
 
 
       "tests/v2-reviewed-edit.test.ts",
+
+
+
+      "tests/v2-person-release.test.ts",
     ],
   },
 });

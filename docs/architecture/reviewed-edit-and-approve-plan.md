@@ -3,7 +3,12 @@
 Status (2026-12-01): operator chose option A (section 6). Stages 1 and 2 are built.
 Release approved by the operator on 2026-12-01; the deployed commit is recorded in the
 Worker deployment message.
-Stage 0 (usage-limit wait) ships in the same release. Stages 3 and 4 are not done.
+Stage 0 (usage-limit wait) shipped in the same release.
+
+Stages 3 and 4 (2026-12-01, decision 143): Approve, Publish and Take offline are built
+on the edited copy's page. Changes from the plan: the owner-agreed tick is optional,
+and leaving it unticked publishes in pitch mode (search engines asked not to list the
+address). A dashboard rollback button is not built; Take offline was added instead.
 
 Changes from the plan below, made while building:
 - Hours are omitted from the structured data by an assembly option. The Business

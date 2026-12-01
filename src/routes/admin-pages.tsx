@@ -2,8 +2,8 @@
 // served from THIS Worker (never the public Astro website) behind Cloudflare
 // Access on the operator-approved admin hostname. The pages DISPLAY canonical
 // V2 state — no duplicate lifecycle state is invented. Approval/Publication
-// intentionally have NO buttons here: they remain the canonical
-// capability-token routes (Access login is NOT publication authority).
+// buttons live only on a reviewed edit's page
+// (admin-reviewed-edit.tsx, decision 143). The capability-token routes remain.
 //
 // UI overhaul (operator feedback 2026-09-14): dark theme matching the public
 // intake form, full-width fields, aligned action rows, and explicit feedback
@@ -992,7 +992,8 @@ async function SiteReviewPage(c: Context<{ Bindings: Env }>, review: AdminSiteRe
                 </div>
                 {build.isReviewedEdit ? (
                   <p style={{ margin: "0.5rem 0 0" }}>
-                    <span class="badge review">Edited by hand</span> <a href={`/edits/${build.buildId}`}>Open edited copy</a>
+                    <span class="badge review">Edited by hand</span>{" "}
+                    <a href={`/edits/${build.buildId}`}>Open edited copy (check, approve, publish)</a>
                   </p>
                 ) : null}
                 {build.editableVersions.length > 0 ? (

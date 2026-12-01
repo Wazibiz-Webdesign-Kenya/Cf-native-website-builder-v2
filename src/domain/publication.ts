@@ -82,13 +82,20 @@ export async function approveBuildVersion(
   env: Env,
   input: { buildId: string; buildVersionId: string; approvedBy?: string; approvalNote?: string }
 ): Promise<BuildApprovalResult> {
-  // Approval is granted only to one exact Release Ready Build Version.
+  // Approval is granted only to one exact Build Version that is either Release
+  // Ready (the automated record) or released by a person for exactly these
+  // bytes (a reviewed edit that passed every fixed check).
   const release = await env.DB.prepare(
     "SELECT build_version_id FROM build_release_records WHERE build_version_id = ?"
   )
     .bind(input.buildVersionId)
     .first<{ build_version_id: string }>();
-  if (!release) {
+  const personRelease = release
+    ? null
+    : await env.DB.prepare("SELECT artifact_manifest_hash FROM human_release_records WHERE build_version_id = ?")
+        .bind(input.buildVersionId)
+        .first<{ artifact_manifest_hash: string }>();
+  if (!release && !personRelease) {
     throw new PublicationError(
       "NOT_RELEASE_READY",
       `Build Version ${input.buildVersionId} is not Release Ready; Approval requires every mandatory gate to have passed for this exact version`
@@ -96,6 +103,12 @@ export async function approveBuildVersion(
   }
 
   const manifest = await loadAssembledManifest(env, input.buildId, input.buildVersionId);
+  if (personRelease && personRelease.artifact_manifest_hash !== manifest.artifactManifestHash) {
+    throw new PublicationError(
+      "NOT_RELEASE_READY",
+      "The Build Version's artifact manifest no longer matches the one a person reviewed"
+    );
+  }
   const approvalId = generateId();
   const approvedAt = nowIso();
 

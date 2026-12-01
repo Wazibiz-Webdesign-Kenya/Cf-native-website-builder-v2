@@ -1,7 +1,6 @@
 // Reviewed edit admin surface (docs/architecture/reviewed-edit-and-approve-
-// plan.md, stage 2): edit a copy of a Build Version, run the fixed checks,
-// compare it with its source. There is deliberately no Approve or Publish
-// control here yet (stages 3 and 4).
+// plan.md): edit a copy of a Build Version, run the fixed checks, compare it
+// with its source, then Approve, Publish and, if needed, Take offline.
 
 import { Hono, type Context } from "hono";
 import type { Env } from "../env.d";
@@ -21,6 +20,17 @@ import {
 import { getBuildStageArtifact } from "../domain/stage-artifacts";
 import type { SiteBundle } from "../simple-design/contracts";
 import { diffLines } from "../lib/line-diff";
+import {
+  PersonReleaseError,
+  approveByPerson,
+  getReleaseStatus,
+  publishByPerson,
+  takeSiteOffline,
+  type ReleaseStatus,
+} from "../domain/person-release";
+import { PublicationError } from "../domain/publication";
+import { getSiteAddress } from "../domain/site-address";
+import { ReleaseCard, RELEASE_SCRIPT } from "./admin-release-card";
 import { Layout } from "./admin-pages";
 
 type Ctx = Context<{ Bindings: Env }>;
@@ -77,6 +87,48 @@ async function postReviewedEditCheck(c: Ctx): Promise<Response> {
     return c.json({ checkStatus: edit.checkStatus, report: edit.report, previewUrl: edit.previewUrl });
   } catch (error) {
     if (error instanceof ReviewedEditError) return errorResponse(error);
+    throw error;
+  }
+}
+
+async function releaseAction(c: Ctx, action: "approve" | "publish" | "take-offline"): Promise<Response> {
+  const denied = (await requireCloudflareAccess(c.env, c.req.raw)) ?? requireSameOrigin(c.req.raw);
+  if (denied) return denied;
+  const reviewerEmail = verifiedAccessEmail(c.req.raw);
+  if (!reviewerEmail) {
+    return Response.json({ error: { code: "EDITOR_UNKNOWN", message: "The sign-in carries no email address" } }, { status: 401 });
+  }
+  let body: Record<string, unknown>;
+  try {
+    body = (await c.req.json()) as Record<string, unknown>;
+  } catch {
+    return c.json({ error: { code: "INVALID_BODY", message: "Invalid JSON body" } }, 400);
+  }
+  const text = (key: string) => (typeof body?.[key] === "string" ? (body[key] as string) : "");
+  const siteId = c.req.param("siteId") as string;
+  const common = {
+    siteId,
+    buildVersionId: text("buildVersionId"),
+    artifactManifestHash: text("artifactManifestHash"),
+    typedName: text("typedName"),
+    reviewerEmail,
+  };
+  try {
+    if (action === "approve") {
+      await approveByPerson(c.env, { ...common, reason: text("reason") });
+      return c.json({ approved: true });
+    }
+    if (action === "publish") {
+      const result = await publishByPerson(c.env, { ...common, ownerAgreed: body.ownerAgreed === true });
+      return c.json({ published: true, siteUrl: result.siteUrl });
+    }
+    await takeSiteOffline(c.env, { siteId, typedName: common.typedName, reviewerEmail });
+    return c.json({ offline: true });
+  } catch (error) {
+    if (error instanceof PersonReleaseError || error instanceof PublicationError) {
+      const status = error.code === "VERSION_NOT_FOUND" ? 404 : error.code === "PUBLISH_FAILED" ? 502 : 409;
+      return Response.json({ error: { code: error.code, message: error.message } }, { status });
+    }
     throw error;
   }
 }
@@ -260,11 +312,18 @@ const STATUS_LABEL: Record<ReviewedEdit["checkStatus"], { text: string; css: str
 };
 
 async function ComparePage(c: Ctx, edit: ReviewedEdit) {
-  const [sourceBundle, editBundle, sourcePreview] = await Promise.all([
+  const [sourceBundle, editBundle, sourcePreview, release, address] = await Promise.all([
     getBuildStageArtifact<SiteBundle>(c.env, edit.sourceBuildVersionId, "site_bundle"),
     getBuildStageArtifact<SiteBundle>(c.env, edit.buildVersionId, "site_bundle"),
     getActivePreviewUrl(c.env, edit.sourceBuildVersionId),
+    getReleaseStatus(c.env, edit.siteId, edit.buildVersionId),
+    getSiteAddress(c.env, edit.siteId),
   ]);
+  const business = await c.env.DB.prepare(
+    "SELECT b.name FROM site_identities s JOIN businesses b ON b.id = s.business_id WHERE s.id = ?"
+  )
+    .bind(edit.siteId)
+    .first<{ name: string }>();
   const status = STATUS_LABEL[edit.checkStatus];
   const canCheck = edit.checkStatus === "PENDING" || edit.checkStatus === "ERROR" || edit.checkStatus === "RUNNING";
   const before = sourceBundle ? contentsOf(sourceBundle.value) : null;
@@ -301,7 +360,8 @@ async function ComparePage(c: Ctx, edit: ReviewedEdit) {
         <p>
           <span class={`badge ${status.css}`}>{status.text}</span>{" "}
           <span class="muted">
-            Edited by {edit.editorEmail} from build {edit.sourceBuildId.slice(0, 8)}. Not scored by AI. Not approved.
+            Edited by {edit.editorEmail} from build {edit.sourceBuildId.slice(0, 8)}. Not scored by AI.{" "}
+            {release.approval ? `Approved by ${release.approval.approvedBy ?? "an operator"}.` : "Not approved."}
           </span>
         </p>
         <p>
@@ -361,6 +421,16 @@ async function ComparePage(c: Ctx, edit: ReviewedEdit) {
           </p>
         ) : null}
       </div>
+      {edit.checkStatus === "PASSED" && edit.artifactManifestHash ? (
+        <ReleaseCard
+          siteId={edit.siteId}
+          buildVersionId={edit.buildVersionId}
+          manifestHash={edit.artifactManifestHash}
+          businessName={business?.name ?? ""}
+          siteUrl={address?.url ?? null}
+          status={release as ReleaseStatus}
+        />
+      ) : null}
       <div class="card">
         <h2>Compare</h2>
         <div class="toggles">
@@ -406,6 +476,7 @@ async function ComparePage(c: Ctx, edit: ReviewedEdit) {
           : null}
       </div>
       <script dangerouslySetInnerHTML={{ __html: COMPARE_SCRIPT }} />
+      <script dangerouslySetInnerHTML={{ __html: RELEASE_SCRIPT }} />
     </Layout>
   );
 }
@@ -422,6 +493,9 @@ function messagePage(c: Ctx, message: string, status: 404 | 409) {
 export function registerAdminReviewedEditRoutes(app: Hono<{ Bindings: Env }>): void {
   app.post("/api/admin/sites/:siteId/reviewed-edits", postReviewedEdit);
   app.post("/api/admin/reviewed-edits/:buildId/check", postReviewedEditCheck);
+  app.post("/api/admin/sites/:siteId/approve", (c) => releaseAction(c, "approve"));
+  app.post("/api/admin/sites/:siteId/publish", (c) => releaseAction(c, "publish"));
+  app.post("/api/admin/sites/:siteId/take-offline", (c) => releaseAction(c, "take-offline"));
 
   app.get("/sites/:siteId/edit/:buildVersionId", async (c) => {
     const denied = await requireCloudflareAccess(c.env, c.req.raw);
