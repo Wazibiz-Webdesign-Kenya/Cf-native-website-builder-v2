@@ -41,6 +41,9 @@ export interface AssemblyInput {
   /** The Build's effective Business Facts. When present, the platform writes
    *  the structured data and drops any the Builder wrote. */
   facts?: BusinessFacts;
+  /** A person chose to leave unconfirmed hours out of the structured data
+   *  (reviewed edit). The Business Facts themselves are unchanged. */
+  omitOpeningHours?: boolean;
   /** Slot -> catalog alt text for slots filled by supplied photos. */
   photoAltBySlot?: ReadonlyMap<string, string>;
   /** Issue #66 §16: pageId -> the effective stage-artifact subkey composing
@@ -181,7 +184,12 @@ export async function buildAssembledCandidate(env: Env, input: AssemblyInput): P
   if (input.facts && pages.home) {
     const metaTag = /<meta\b[^>]*name="description"[^>]*>/i.exec(pages.home)?.[0] ?? "";
     const description = /\scontent="([^"]*)"/i.exec(metaTag)?.[1];
-    const jsonLd = buildBusinessJsonLd(input.facts, { siteUrl, pages: Object.values(pages), description });
+    const jsonLd = buildBusinessJsonLd(input.facts, {
+      siteUrl,
+      pages: Object.values(pages),
+      description,
+      ...(input.omitOpeningHours ? { omitOpeningHours: true } : {}),
+    });
     for (const pageId of Object.keys(pages)) {
       pages[pageId] = applyJsonLd(pages[pageId], pageId === "home" ? jsonLd : null);
     }

@@ -87,7 +87,7 @@ async function visionImage(env: Env, image: FetchedImport): Promise<SimpleVision
   return { base64: bytesToBase64(bytes), mimeType };
 }
 
-async function readCatalog(env: Env, submissionId: string): Promise<PhotoCatalog | null> {
+export async function readCatalog(env: Env, submissionId: string): Promise<PhotoCatalog | null> {
   const body = await getObject(env, photoCatalogKey(submissionId));
   return body ? ((await new Response(body).json()) as PhotoCatalog) : null;
 }

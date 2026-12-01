@@ -16,6 +16,7 @@ import type {
 import type { ReferenceViewport } from "./viewports";
 import { EVIDENCE_ID_ATTR } from "./selector";
 import { measureTextContrastOnPage } from "./text-contrast";
+import { measureHiddenContentOnPage } from "./hidden-content";
 import { RENDERABLE_INTERACTION_PAIRS } from "./renderable-interactions";
 
 export interface RawBounds {
@@ -185,6 +186,9 @@ export interface BrowserPage {
   /** Pixel measurement of unreadable text (decision 139). Call after the
    *  page's screenshots: it scrolls and briefly restyles the page. */
   measureTextContrast(): Promise<{ violations: number; offenders: string[] }>;
+  /** Content blocks the rendered page does not show. Scrolls the page, so call
+   *  after the page's screenshots. */
+  measureHiddenContent(): Promise<{ violations: number; offenders: string[] }>;
   hover(selector: string): Promise<void>;
   focus(selector: string): Promise<void>;
   pressPointerDown(selector: string): Promise<void>;
@@ -400,6 +404,9 @@ function makePlaywrightPage(page: import("@cloudflare/playwright").Page): Browse
     },
     async measureTextContrast() {
       return measureTextContrastOnPage(page);
+    },
+    async measureHiddenContent() {
+      return measureHiddenContentOnPage(page);
     },
     async hover(selector) { await page.hover(selector); },
     async focus(selector) { await page.focus(selector); },

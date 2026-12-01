@@ -49,8 +49,11 @@ export interface PageCapture {
      *  interactive controls below the 44x36px touch minimum. Populated on
      *  mobile-width captures; absent on older evidence and desktop widths. */
     tapTargets?: { violations: number; offenders: string[] };
-    /** Unreadable-text measurement at mobile widths (decision 139). */
+    /** Unreadable-text measurement at mobile widths (decision 139); every
+     *  width for reviewed edits. */
     textContrast?: { violations: number; offenders: string[] };
+    /** Rendered content the page does not show (reviewed edits only). */
+    hiddenContent?: { violations: number; offenders: string[] };
   };
 }
 
@@ -107,6 +110,7 @@ export interface QaEvidenceBundle {
      *  pre-GO bundles and desktop-width captures. */
     tapTargets?: { violations: number; offenders: string[] };
     textContrast?: { violations: number; offenders: string[] };
+    hiddenContent?: { violations: number; offenders: string[] };
   }>;
   createdAt: string;
 }
@@ -169,6 +173,7 @@ export async function buildStandardEvidenceBundle(
       failedRequestCount: capture.runtime?.failedRequests.length ?? 0,
       ...(capture.runtime?.tapTargets ? { tapTargets: capture.runtime.tapTargets } : {}),
       ...(capture.runtime?.textContrast ? { textContrast: capture.runtime.textContrast } : {}),
+      ...(capture.runtime?.hiddenContent ? { hiddenContent: capture.runtime.hiddenContent } : {}),
     });
   }
 

@@ -79,7 +79,7 @@ function showsPhone(content: string, phone: string): boolean {
  */
 export function buildBusinessJsonLd(
   facts: BusinessFacts,
-  options: { siteUrl: string | null; pages: readonly string[]; description?: string }
+  options: { siteUrl: string | null; pages: readonly string[]; description?: string; omitOpeningHours?: boolean }
 ): Record<string, unknown> {
   const content = publishedContent(options.pages);
   const shows = (value: string) => content.includes(value.replace(/\s+/g, " ").trim().toLowerCase());
@@ -107,7 +107,7 @@ export function buildBusinessJsonLd(
     ...(shows(facts.contactEmail) ? { email: facts.contactEmail } : {}),
     ...(Object.keys(address).length > 0 ? { address: { "@type": "PostalAddress", ...address } } : {}),
     ...(socials.length > 0 ? { sameAs: socials } : {}),
-    ...(isLocal
+    ...(isLocal && !options.omitOpeningHours
       ? {
           openingHoursSpecification: WEEKDAYS.flatMap((day) => {
             const hours = facts.businessHours?.[day];

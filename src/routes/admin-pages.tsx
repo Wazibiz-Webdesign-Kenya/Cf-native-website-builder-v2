@@ -103,7 +103,7 @@ const STYLES = `
   }
 `;
 
-function Layout(props: { active: string; children?: unknown }) {
+export function Layout(props: { active: string; children?: unknown }) {
   return (
     <html lang="en">
       <head>
@@ -990,6 +990,21 @@ async function SiteReviewPage(c: Context<{ Bindings: Env }>, review: AdminSiteRe
                   {build.repairUsed ? " · repair used" : ""}
                   {build.scoreSummary ? ` · ${build.scoreSummary}` : ""}
                 </div>
+                {build.isReviewedEdit ? (
+                  <p style={{ margin: "0.5rem 0 0" }}>
+                    <span class="badge review">Edited by hand</span> <a href={`/edits/${build.buildId}`}>Open edited copy</a>
+                  </p>
+                ) : null}
+                {build.editableVersions.length > 0 ? (
+                  <p style={{ margin: "0.5rem 0 0" }}>
+                    <span class="muted">Edit a copy: </span>
+                    {build.editableVersions.map((version) => (
+                      <>
+                        <a href={`/sites/${review.siteId}/edit/${version.id}`}>v{version.versionNumber}</a>{" "}
+                      </>
+                    )) as never}
+                  </p>
+                ) : null}
                 {build.terminalReason ? (
                   <p style={{ margin: "0.5rem 0 0" }}>
                     <span class="muted">Why: </span>

@@ -165,6 +165,11 @@ export interface ProductionQaCaptureOptions {
    *  Version (marker poll) and fail as PREVIEW_NOT_READY otherwise. */
   expectedBuildVersionId?: string;
   readinessTimeoutMs?: number;
+  /** Reviewed edits only: also measure hidden content at every width and text
+   *  contrast on desktop. A measurement that cannot run fails the capture, so
+   *  nothing is frozen and the check can be run again. The automated pipeline
+   *  leaves this off (decision 135). */
+  reviewChecks?: boolean;
 }
 
 export function createProductionQaCapture(env: Env, previewUrl: string, options?: ProductionQaCaptureOptions): QaCaptureFn {
@@ -262,7 +267,10 @@ export function createProductionQaCapture(env: Env, previewUrl: string, options?
           // Last, because it scrolls and restyles the page. A measurement
           // that cannot run is logged and recorded as absent, never as a pass
           // with zero findings.
-          if (entry.viewportWidth <= 500) {
+          if (options?.reviewChecks) {
+            runtime.hiddenContent = await page.measureHiddenContent();
+            runtime.textContrast = await page.measureTextContrast();
+          } else if (entry.viewportWidth <= 500) {
             try {
               runtime.textContrast = await page.measureTextContrast();
             } catch (error) {

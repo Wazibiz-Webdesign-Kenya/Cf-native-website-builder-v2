@@ -16,6 +16,9 @@ _Avoid_: Automated Repair, Build Version, Reference replacement.
 **Fact Update**: An explicit human-provided Business Fact change carried by a Revision Request into a new Build. It supersedes that fact for the new Build lineage without mutating the historical Onboarding Submission or earlier Builds.
 _Avoid_: editing historical intake, silent fact mutation.
 
+**Reviewed Edit**: A person's hand edit of one Build Version's pages, styles or photo placement, saved as a new Build derived from it and judged by fixed checks without a model call. It changes no Business Fact, Reference, Build Mode or Design Blueprint. Passing its checks does not make it Release Ready.
+_Avoid_: Automated Repair, patching the source version, AI Revision Request.
+
 **Business**: The stable real-world entity represented by a Site across Site Generations. Each Build evaluates the Business through the governing Onboarding Submission plus any applicable Fact Updates rather than through a persistent client account.
 _Avoid_: Client Account, Customer Account, User Profile.
 

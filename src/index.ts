@@ -14,6 +14,7 @@ import { submitOnboardingSubmission } from "./routes/v2.onboarding-submit";
 import { submitClientIntake, preflightClientIntake } from "./routes/public-client-intake";
 import { registerAdminApiRoutes } from "./routes/admin-api";
 import { registerAdminPageRoutes } from "./routes/admin-pages";
+import { registerAdminReviewedEditRoutes } from "./routes/admin-reviewed-edit";
 import { getSiteGeneration } from "./routes/v2.site-generation-get";
 import { createBuildForSiteGeneration } from "./routes/v2.build-create";
 import { startBuildPipeline } from "./routes/v2.pipeline-start";
@@ -85,6 +86,7 @@ app.on("OPTIONS", "/api/public/client-intakes", preflightClientIntake);
 // Operator admin APIs + dashboard pages (Cloudflare Access-gated).
 registerAdminApiRoutes(app);
 registerAdminPageRoutes(app);
+registerAdminReviewedEditRoutes(app);
 
 // The experiment benchmark driver route (/api/v2/exp/benchmark-driver) was
 // retired with the post-rollout hardening (2026-09-12): the rollout condition

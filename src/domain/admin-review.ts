@@ -24,6 +24,10 @@ export interface AdminBuildSummary {
    *  remediation 2026-09-23: the badge alone told the operator nothing). */
   terminalReason: string | null;
   repairUsed: boolean;
+  /** True when a person made this Build by hand (reviewed edit). */
+  isReviewedEdit: boolean;
+  /** Versions with a stored site a person can edit a copy of. */
+  editableVersions: Array<{ id: string; versionNumber: number }>;
   /** Terminal QA verdict derived from the canonical workflow events, so the
    *  review surface can distinguish "passed automation" from "failed after
    *  the ONE repair, escalated to a human" instead of showing both as the
@@ -183,7 +187,18 @@ export async function getAdminSiteReview(env: Env, siteId: string): Promise<Admi
         "SELECT id, version_number, created_at FROM build_versions WHERE build_id = ? ORDER BY version_number"
       )
         .bind(build.id)
-        .all<{ id: string; version_number: number; created_at: string }>();      const events = await env.DB.prepare(
+        .all<{ id: string; version_number: number; created_at: string }>();
+      const editable = await env.DB.prepare(
+        `SELECT v.id, v.version_number FROM build_versions v
+         WHERE v.build_id = ? AND EXISTS (
+           SELECT 1 FROM build_stage_artifacts a WHERE a.build_version_id = v.id AND a.kind = 'site_bundle')
+         ORDER BY v.version_number`
+      )
+        .bind(build.id)
+        .all<{ id: string; version_number: number }>();
+      const handMade = await env.DB.prepare("SELECT 1 AS made FROM reviewed_edits WHERE build_id = ?")
+        .bind(build.id)
+        .first<{ made: number }>();      const events = await env.DB.prepare(
         "SELECT stage, detail, to_state FROM build_workflow_events WHERE build_id = ? ORDER BY created_at, id"
       )
         .bind(build.id)
@@ -214,6 +229,8 @@ export async function getAdminSiteReview(env: Env, siteId: string): Promise<Admi
         qaOutcome: deriveQaOutcome(events.results ?? []),
         adaptationRequired: deriveAdaptationRequired(events.results ?? []),
         repairUsed: (versions.results ?? []).length > 1,
+        isReviewedEdit: handMade != null,
+        editableVersions: (editable.results ?? []).map((version) => ({ id: version.id, versionNumber: version.version_number })),
       });
     }
     review.generations.push({

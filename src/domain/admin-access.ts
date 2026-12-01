@@ -155,3 +155,22 @@ export async function requireCloudflareAccess(env: Env, request: Request): Promi
   }
   return null;
 }
+
+/** The signed-in operator's email. Call ONLY after requireCloudflareAccess
+ *  returned null for this request: this reads the claim, it does not verify. */
+export function verifiedAccessEmail(request: Request): string | null {
+  const parts = parseJwt(request.headers.get(ACCESS_ASSERTION_HEADER) ?? "");
+  const email = parts?.payload.email;
+  return typeof email === "string" && email.includes("@") ? email : null;
+}
+
+/** Access authenticates by cookie, so a state-changing admin route must also
+ *  refuse requests sent by another website. Browsers always send Origin on a
+ *  POST; a missing or different one is refused. */
+export function requireSameOrigin(request: Request): Response | null {
+  if (request.headers.get("Origin") === new URL(request.url).origin) return null;
+  return Response.json(
+    { error: { code: "CROSS_ORIGIN_REFUSED", message: "This action must be sent from the admin dashboard itself" } },
+    { status: 403 }
+  );
+}

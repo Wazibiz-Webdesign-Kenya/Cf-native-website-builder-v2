@@ -149,6 +149,17 @@ export async function generateRevisionFromNotes(env: Env, input: GenerateRevisio
     .bind(generation.id)
     .first<{ id: string }>();
   if (!headBuild) throw new AdminRevisionError("BUILD_NOT_FOUND", `Site Generation ${generation.id} has no Build`);
+  // An AI revision regenerates the page files, which would silently undo a
+  // person's hand edits (reviewed-edit plan, section 9).
+  const handMade = await env.DB.prepare("SELECT 1 AS made FROM reviewed_edits WHERE build_id = ?")
+    .bind(headBuild.id)
+    .first<{ made: number }>();
+  if (handMade) {
+    throw new AdminRevisionError(
+      "REVISION_INVALID",
+      "The newest build is an edited copy. An AI revision would rewrite its pages and could undo your edits, so it is blocked. Edit the copy again instead."
+    );
+  }
 
   const created = await createRevisionBuild(env, {
     parentBuildId: headBuild.id,
