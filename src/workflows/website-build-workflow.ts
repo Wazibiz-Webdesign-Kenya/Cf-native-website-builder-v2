@@ -23,9 +23,11 @@ import { WorkflowEntrypoint, WorkflowStep, WorkflowEvent } from "cloudflare:work
 import { NonRetryableError } from "cloudflare:workflows";
 import type { Env } from "../env.d";
 import type { InitialBuildCreated } from "../domain/lifecycle";
+import type { BuildLifecycleState } from "../domain/lifecycle-schema";
 import type { BuildPipelineDeps } from "../domain/build-pipeline";
 import { stageInProgressRetryAfterMs } from "../domain/stage-execution";
 import { classifyStageFailure } from "../domain/stage-failure";
+import { isZaiUsageLimitError } from "../lib/zai-coding-plan";
 
 // Terminal/provenance corruption, the hard KIE spend gate, and deterministic
 // stage failures must not burn the workflow step retry budget (issues #54 §11
@@ -117,6 +119,59 @@ export const STAGE_STEP_RETRIES = {
     return stageStepFallbackDelayMs(ctx.attempt);
   },
 } as const;
+
+// A spent Coding Plan allowance outlasts the retry schedule above (~42.5 min):
+// the 2026-11-28 live Build 906bee2c ended FAILED that way. The instance
+// instead sleeps and tries the same stage again. Fixed intervals, so nothing
+// depends on parsing the provider's reset time. 12 x 30 min covers a full
+// 5-hour window; a longer (weekly) limit then falls through to the ordinary
+// retry schedule and fails as before.
+export const USAGE_LIMIT_WAIT_SECONDS = 30 * 60;
+export const USAGE_LIMIT_MAX_WAITS = 12;
+
+interface UsageLimitHit {
+  usageLimitHit: string;
+}
+
+function isUsageLimitHit(value: unknown): value is UsageLimitHit {
+  return typeof value === "object" && value !== null && typeof (value as Partial<UsageLimitHit>).usageLimitHit === "string";
+}
+
+/** One pipeline stage as a durable step that waits out a spent allowance. The
+ *  error is recognised INSIDE the step closure, where its class still exists,
+ *  and returned as a cached marker, so replays take the same path. Each new
+ *  try is its own step name; the first keeps the stage's own name. */
+export async function runStageStep<T>(
+  step: Pick<WorkflowStep, "do" | "sleep">,
+  name: string,
+  fn: () => Promise<T>,
+  onWait?: (message: string, waitNumber: number) => Promise<void>
+): Promise<T> {
+  for (let waits = 0; ; waits++) {
+    const result = (await step.do(
+      waits === 0 ? name : `${name} (after usage-limit wait ${waits})`,
+      {
+        retries: { ...STAGE_STEP_RETRIES } as never,
+        timeout: "10 minutes",
+      } as never,
+      () =>
+        fn().catch((error: unknown): unknown => {
+          if (waits < USAGE_LIMIT_MAX_WAITS && isZaiUsageLimitError(error)) {
+            return { usageLimitHit: (error as Error).message.slice(0, 250) };
+          }
+          throw toWorkflowStepError(error);
+        }) as never
+    )) as unknown;
+    if (!isUsageLimitHit(result)) return result as T;
+    if (onWait) {
+      await step.do(`${name}: record usage-limit wait ${waits + 1}`, async () => {
+        await onWait(result.usageLimitHit, waits + 1);
+        return null;
+      });
+    }
+    await step.sleep(`${name}: usage-limit wait ${waits + 1}`, `${USAGE_LIMIT_WAIT_SECONDS} seconds` as never);
+  }
+}
 
 export interface WebsiteBuildParams {
   siteGenerationId: string;
@@ -210,23 +265,27 @@ export class WebsiteBuildWorkflow extends WorkflowEntrypoint<Env, WebsiteBuildPa
           // active", isolate evictions) heal via bounded engine retries;
           // every step is idempotent (artifact reuse / spend-resume /
           // single-flight provider claims — issue #54).
-          step: async <T,>(name: string, fn: () => Promise<T>) => {
-            // Issue #62: the classification converts INSIDE the step closure
-            // so a NonRetryableError reaches the engine on the throwing
-            // attempt. Converting after step.do rejects would only run once
-            // the retry budget was already burned.
-            return (await step.do(
-              name,
-              {
-                retries: { ...STAGE_STEP_RETRIES } as never,
-                timeout: "10 minutes",
-              } as never,
-              () =>
-                fn().catch((error: unknown): unknown => {
-                  throw toWorkflowStepError(error);
-                }) as never
-            )) as T;
-          },
+          // Issue #62: runStageStep classifies INSIDE the step closure so a
+          // NonRetryableError reaches the engine on the throwing attempt.
+          // Converting after step.do rejects would only run once the retry
+          // budget was already burned.
+          step: <T,>(name: string, fn: () => Promise<T>) =>
+            runStageStep(step, name, fn, async (message, waitNumber) => {
+              // Shown on the Build's history so a waiting Build does not look
+              // stuck. The state is unchanged.
+              const row = await this.env.DB.prepare("SELECT state FROM builds WHERE id = ?")
+                .bind(created.buildId)
+                .first<{ state: BuildLifecycleState }>();
+              if (!row) return;
+              const { appendBuildWorkflowEvent } = await import("../domain/lifecycle");
+              await appendBuildWorkflowEvent(this.env, {
+                buildId: created.buildId,
+                fromState: row.state,
+                toState: row.state,
+                stage: "provider_usage_limit_wait",
+                detail: `Z.ai usage limit; wait ${waitNumber}/${USAGE_LIMIT_MAX_WAITS} of ${USAGE_LIMIT_WAIT_SECONDS / 60} min before retrying '${name}'. ${message}`.slice(0, 400),
+              });
+            }),
           // Durable image-poll waiting (issue #58 §11): provider PENDING
           // sleeps the INSTANCE via step.sleep instead of occupying a running
           // step — no Worker timers, no CPU-active polling. step.sleep does

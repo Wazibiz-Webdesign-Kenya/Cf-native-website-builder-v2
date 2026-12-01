@@ -156,6 +156,16 @@ export class ZaiCodingPlanTransportError extends Error {
   }
 }
 
+/** A spent Coding Plan allowance (5-hour or longer window): HTTP 429 whose
+ *  message names a usage limit. Unlike an ordinary 429 it clears only when the
+ *  window resets, which can be hours away. */
+export function isZaiUsageLimitError(error: unknown): boolean {
+  return (
+    error instanceof ZaiCodingPlanTransportError &&
+    error.attempts.some((a) => a.httpStatus === 429 && /usage limit|limit exhausted/i.test(a.snippet ?? ""))
+  );
+}
+
 function maxDurationMs(env: Env): number {
   return Number(env.SIMPLE_STREAM_MAX_DURATION_MS ?? 600_000);
 }

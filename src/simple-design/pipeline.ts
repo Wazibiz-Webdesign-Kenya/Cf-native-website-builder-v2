@@ -26,6 +26,7 @@
 // enum (KEEP: "D1 lifecycle/state"); SIMPLE stage names live in step names
 // and workflow events.
 
+import { isZaiUsageLimitError } from "../lib/zai-coding-plan";
 import type { Env } from "../env.d";
 import { appendBuildWorkflowEvent, createInitialBuild, createNextBuildVersion } from "../domain/lifecycle";
 import { runReferenceIntake, getFrozenReferenceEvidence, ReferenceIntakeError, type ReferenceCaptureFn } from "../domain/reference-intake";
@@ -892,6 +893,9 @@ export async function runSimpleBuildPipeline(
             });
             return { kind: "ok" as const, strategy: "SIX_CALL_FILE_REALIZATION", preQaRepaired: true };
           } catch (error) {
+            // A spent provider allowance says nothing about the candidate: let
+            // the step wrapper wait for it and run this repair again.
+            if (isZaiUsageLimitError(error)) throw error;
             const reason =
               error instanceof SimpleWebsiteBuilderError
                 ? `WEBSITE_BUILDER_${error.code}: ${error.message}`
